@@ -1150,11 +1150,11 @@ function defaultTasks() {
 function defaultRewards() {
   return [
     { id: 'r1', name: '博物馆兑换券', emoji: '🏛️', cost: 40,  needConfirm: true },
-    { id: 'r2', name: '奖品自选券',   emoji: '🎁', cost: 50,  needConfirm: false },
-    { id: 'r3', name: '户外体验券',   emoji: '⛰️', cost: 40,  needConfirm: true },
-    { id: 'r4', name: '旅行兑换券',   emoji: '✈️', cost: 150, needConfirm: true },
+    { id: 'r2', name: '奖品自选券',   emoji: '🎁', cost: 200, needConfirm: false },
+    { id: 'r3', name: '户外体验券',   emoji: '⛰️', cost: 90,  needConfirm: true },
+    { id: 'r4', name: '旅行兑换券',   emoji: '✈️', cost: 2000, needConfirm: true },
     { id: 'r5', name: '免搏击课一次', emoji: '🥊', cost: 65,  needConfirm: true },
-    { id: 'r6', name: '点餐券',       emoji: '🍜', cost: 40,  needConfirm: false },
+    { id: 'r6', name: '点餐券',       emoji: '🍜', cost: 90,  needConfirm: false },
     { id: 'r7', name: '零花钱兑换',   emoji: '💰', cost: 10,  needConfirm: true, type: 'cash' }
   ];
 }
@@ -1268,7 +1268,8 @@ function load() {
       state.tasks.extra.forEach(function (t) {
         if (t.mode !== 'daily' && t.mode !== 'repeat') t.mode = 'repeat';
       });
-      state.rewards.forEach(function (r) { if (r.id === 'r5') r.cost = 65; });
+      var PRICE = { r1: 40, r2: 200, r3: 90, r4: 2000, r5: 65, r6: 90 };
+      state.rewards.forEach(function (r) { if (PRICE[r.id] != null) r.cost = PRICE[r.id]; });
       if (state.baseDate > todayKey()) state.baseDate = todayKey();
       return;
     }
