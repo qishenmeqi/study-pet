@@ -1155,7 +1155,8 @@ function defaultRewards() {
     { id: 'r4', name: '旅行兑换券',   emoji: '✈️', cost: 2000, needConfirm: true },
     { id: 'r5', name: '免搏击课一次', emoji: '🥊', cost: 65,  needConfirm: true },
     { id: 'r6', name: '点餐券',       emoji: '🍜', cost: 90,  needConfirm: false },
-    { id: 'r7', name: '零花钱兑换',   emoji: '💰', cost: 10,  needConfirm: true, type: 'cash' }
+    { id: 'r7', name: '零花钱兑换',   emoji: '💰', cost: 10,  needConfirm: true, type: 'cash' },
+    { id: 'r8', name: '形象解锁券',   emoji: '🖼️', cost: 35,  needConfirm: false }
   ];
 }
 
@@ -1189,6 +1190,8 @@ function makeState() {
     eggBought: 1,
     growthFixVersion: 0,
     changeLog: [],
+    unlockUntil: 0,
+    resetSession: [],
     exp: 0,
     credits: 0,
     lowStreak: 0,
@@ -1228,6 +1231,8 @@ function load() {
         eggBought: typeof s.eggBought === 'number' ? s.eggBought : 1,
         growthFixVersion: s.growthFixVersion || (s.growthFixed ? 1 : 0),
         changeLog: Array.isArray(s.changeLog) ? s.changeLog : [],
+        unlockUntil: typeof s.unlockUntil === 'number' ? s.unlockUntil : 0,
+        resetSession: Array.isArray(s.resetSession) ? s.resetSession : [],
         exp: typeof s.exp === 'number' ? s.exp : 0,
         credits: typeof s.credits === 'number' ? s.credits : 0,
         lowStreak: s.lowStreak || 0,
@@ -1270,6 +1275,9 @@ function load() {
       });
       var PRICE = { r1: 40, r2: 200, r3: 90, r4: 2000, r5: 65, r6: 90 };
       state.rewards.forEach(function (r) { if (PRICE[r.id] != null) r.cost = PRICE[r.id]; });
+      if (!state.rewards.some(function (r) { return r.id === 'r8'; })) {
+        state.rewards.push({ id: 'r8', name: '形象解锁券', emoji: '🖼️', cost: 35, needConfirm: false });
+      }
       if (state.baseDate > todayKey()) state.baseDate = todayKey();
       return;
     }
@@ -1472,6 +1480,10 @@ function makeUploadRow(opts) {
   pick.type = 'button';
   pick.textContent = opts.src ? '换一张' : '上传';
   pick.addEventListener('click', function () { file.click(); });
+  if (opts.locked) {
+    pick.disabled = true;
+    pick.textContent = '🔒 锁定';
+  }
 
   file.addEventListener('change', function () {
     var f = file.files && file.files[0];
@@ -1484,7 +1496,7 @@ function makeUploadRow(opts) {
 
   actions.appendChild(pick);
 
-  if (opts.src) {
+  if (opts.src && !opts.locked) {
     var del = document.createElement('button');
     del.className = 'btn x';
     del.type = 'button';
@@ -1501,11 +1513,32 @@ function makeUploadRow(opts) {
 }
 
 function afterPetImageChange() {
+  save();
   renderUploads();
   renderPet();
 }
 
 var STAGE_NAME = { egg: '蛋', juvenile: '幼体', adult: '成体' };
+
+function isUnlocked() { return (state.unlockUntil || 0) > Date.now(); }
+
+function hasAnyImage(p) {
+  var im = petImages(p.id);
+  return IMG_KEYS.some(function (k) { return !!im[k]; });
+}
+
+/* 同一轮解锁里，第一次换某只宠物的图 → 退回幼体重养 */
+function onPetImageChanged(p) {
+  if (!isUnlocked()) return;
+  if (state.resetSession.indexOf(p.id) >= 0) return;
+  state.resetSession.push(p.id);
+  if (p.stage !== 'egg') {
+    p.stage = 'juvenile';
+    p.growth = 0;
+    logChange('growth', 0, (p.name || '宠物') + ' 换了形象，退回幼体重养');
+    toast('换了形象，这只宠物要从幼体重新长大');
+  }
+}
 
 function renderUploads() {
   var box = $('#uploadList');
@@ -1537,6 +1570,27 @@ function renderUploads() {
   hint.textContent = '正在编辑：' + (p.name || '宠物') + ' · ' + (STAGE_NAME[p.stage] || '蛋');
   box.appendChild(hint);
 
+  var hasImg = hasAnyImage(p);
+  var unlocked = isUnlocked();
+  var locked = hasImg && !unlocked;
+
+  if (hasImg) {
+    var lockLine = document.createElement('div');
+    lockLine.className = 'upload-hint';
+    if (unlocked) {
+      var daysLeft = Math.max(1, Math.ceil((state.unlockUntil - Date.now()) / 86400000));
+      lockLine.textContent = '已解锁，还剩 ' + daysLeft + ' 天可以改图';
+    } else {
+      lockLine.textContent = '🔒 图片已锁定，需要「形象解锁券」（35 积分，解锁 3 天）';
+    }
+    box.appendChild(lockLine);
+  } else {
+    var freeLine = document.createElement('div');
+    freeLine.className = 'upload-hint';
+    freeLine.textContent = '首次上传免费；以后想换图需要解锁券';
+    box.appendChild(freeLine);
+  }
+
   var imgs = petImages(p.id);
 
   IMG_KEYS.forEach(function (k) {
@@ -1545,8 +1599,12 @@ function renderUploads() {
       mood: k,
       src: imgs[k],
       current: false,
+      locked: locked,
       onPick: function (url) {
+        if (locked) { toast('图片已锁定，先去兑换形象解锁券'); return; }
+        var had = hasImg;
         if (setPetImage(p.id, k, url)) {
+          if (had) onPetImageChanged(p);
           if (k === 'juvenile' && p.stage === 'egg' && p.growth >= STAGE_NEED.egg) {
             advanceStage(p);
             save();
@@ -1556,6 +1614,7 @@ function renderUploads() {
         }
       },
       onDelete: function () {
+        if (locked) { toast('图片已锁定，先去兑换形象解锁券'); return; }
         setPetImage(p.id, k, '');
         afterPetImageChange();
       }
@@ -2823,9 +2882,16 @@ function redeem(reward, cost, label) {
       cost: cost,
       at: (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes())
     });
+
+    /* 形象解锁券：全局解锁 3 天 */
+    if (reward.id === 'r8') {
+      state.unlockUntil = Date.now() + 3 * 24 * 60 * 60 * 1000;
+      state.resetSession = [];
+    }
+
     save();
     render();
-    toast('兑换成功：' + label);
+    toast(reward.id === 'r8' ? '形象已解锁，3 天内可以随便换图' : ('兑换成功：' + label));
   }
 
   if (reward.needConfirm) {
@@ -3130,6 +3196,7 @@ function bindEvents() {
   $('#clearPetImgs').addEventListener('click', function () {
     var p = curPet();
     if (!p) return;
+    if (hasAnyImage(p) && !isUnlocked()) { toast('图片已锁定，先兑换形象解锁券'); return; }
     if (!confirm('清空「' + (p.name || '宠物') + '」的所有图片？')) return;
     var all = loadAllImages();
     delete all[p.id];
